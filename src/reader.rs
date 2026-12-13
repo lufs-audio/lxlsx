@@ -119,6 +119,26 @@ fn clamp_day(day: i64) -> u32 {
     u32::try_from(day.clamp(1, 31)).unwrap_or(1)
 }
 
+/// Title-case an all-caps bank payee, collapsing whitespace ("ODP TRANSFER FROM SAVINGS" →
+/// "Odp Transfer From Savings"). Mixed-case payees are left alone.
+fn title_case_payee(raw: &str) -> String {
+    let squashed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if squashed.is_empty() || squashed.chars().any(char::is_lowercase) {
+        return squashed;
+    }
+    squashed
+        .split(' ')
+        .map(|w| {
+            let mut cs = w.chars();
+            match cs.next() {
+                Some(f) => f.to_uppercase().collect::<String>() + &cs.as_str().to_lowercase(),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// Parse an ISO `YYYY-MM-DD` string (blank/invalid → `None`).
 fn parse_iso_date(s: &str) -> Option<NaiveDate> {
     let t = s.trim();
@@ -365,19 +385,31 @@ pub fn build_snapshot(
         })
         .collect();
 
-    // WORK INCOME — recurring inflows.
+    // WORK INCOME — actual income received since last_met (what Daniel is paid), which is
+    // more useful than the recurring inflow *definitions* (usually none exist).
     let income_rows = rows_to_map(
         conn,
-        "SELECT name, amount, notes FROM recurring_items WHERE is_active = 1 AND flow = 'inflow' \
-         ORDER BY amount DESC",
-        &[],
+        "SELECT t.date, t.payee, t.amount, a.name AS account \
+         FROM transactions t JOIN accounts a ON t.account_id = a.id \
+         WHERE t.date >= ? AND t.txn_type = 'income' AND t.amount > 0 \
+         ORDER BY t.date DESC",
+        &[&last_met],
     )?;
     let income: Vec<Income> = income_rows
         .iter()
-        .map(|r| Income {
-            name: as_str(r, "name"),
-            balance: as_f64(r, "amount"),
-            notes: as_str(r, "notes"),
+        .map(|r| {
+            let raw_date = as_str(r, "date");
+            let date = if raw_date.len() >= 10 {
+                raw_date[..10].to_string()
+            } else {
+                raw_date
+            };
+            let account = as_str(r, "account");
+            Income {
+                name: title_case_payee(&as_str(r, "payee")),
+                balance: as_f64(r, "amount"),
+                notes: format!("{date} · {account}"),
+            }
         })
         .collect();
 
