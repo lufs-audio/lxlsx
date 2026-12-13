@@ -31,7 +31,8 @@ CREATE TABLE recurring_items (
     deductible_pct INTEGER NOT NULL DEFAULT 0,
     is_active INTEGER NOT NULL DEFAULT 1,
     flow TEXT NOT NULL DEFAULT 'outflow',  -- outflow | inflow
-    notes TEXT DEFAULT ''
+    notes TEXT DEFAULT '',
+    paid_through TEXT              -- ISO date this item is paid through; rolls due forward
 );
 
 CREATE TABLE transactions (

@@ -9,6 +9,8 @@ pub struct Recurring {
     pub amount: f64,
     /// Authored due label, e.g. "17th" or "end of month".
     pub due: String,
+    /// Computed next occurrence, ISO `YYYY-MM-DD` (honours `paid_through`).
+    pub due_date: String,
 }
 
 /// A subscription (SUBSCRIPTIONS block). Monthly + annual.

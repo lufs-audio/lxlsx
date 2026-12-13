@@ -99,6 +99,26 @@ fn counted_outflow_excludes_gift_and_internal_transfer() {
 }
 
 #[test]
+fn paid_through_rolls_living_due_forward() {
+    // Internet is due the 13th. Once marked paid through today, it must roll to the
+    // 13th of NEXT month so it stops counting as due within the 10-day window.
+    let conn = seeded_conn();
+    let today = chrono::Local::now().date_naive();
+    let iso = today.format("%Y-%m-%d").to_string();
+    conn.execute(
+        "UPDATE recurring_items SET paid_through = ?1 WHERE name = 'Internet'",
+        [&iso],
+    )
+    .unwrap();
+
+    let snap = lxlsx::reader::build_snapshot(&conn, "2026-08-15", false).unwrap();
+    let net = snap.living.iter().find(|r| r.name == "Internet").unwrap();
+    let due = chrono::NaiveDate::parse_from_str(&net.due_date, "%Y-%m-%d").unwrap();
+    assert!(due > today, "due {due} should be after today {today}");
+    assert!((due - today).num_days() > 10, "should fall outside the 10-day window");
+}
+
+#[test]
 fn exe_dev_subscription_and_work_expense() {
     let conn = seeded_conn();
     let snap = lxlsx::reader::build_snapshot(&conn, "2026-08-15", false).unwrap();

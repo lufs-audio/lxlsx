@@ -119,8 +119,32 @@ fn clamp_day(day: i64) -> u32 {
     u32::try_from(day.clamp(1, 31)).unwrap_or(1)
 }
 
-/// Compute the next occurrence of an optional (month, day) as ISO `YYYY-MM-DD`.
-///
+/// Parse an ISO `YYYY-MM-DD` string (blank/invalid → `None`).
+fn parse_iso_date(s: &str) -> Option<NaiveDate> {
+    let t = s.trim();
+    if t.is_empty() {
+        return None;
+    }
+    NaiveDate::parse_from_str(&t[..t.len().min(10)], "%Y-%m-%d").ok()
+}
+
+/// Next monthly occurrence for `due_day`, skipping any occurrence already covered by
+/// `paid_through` (a bill charged today rolls to next month instead of showing as due).
+fn next_occurrence_after(
+    due_day: Option<i64>,
+    today: NaiveDate,
+    paid_through: Option<NaiveDate>,
+) -> String {
+    let Some(day) = due_day.filter(|d| (1..=31).contains(d)) else {
+        return String::new();
+    };
+    let base = match paid_through {
+        Some(p) if p >= today => p + chrono::Duration::days(1),
+        _ => today,
+    };
+    next_occurrence(None, day, base)
+}
+
 /// When `month` is absent (day-of-month only), returns the next occurrence in the
 /// current or following month; when present, the next annual occurrence on or after
 /// `today`. Falls back to `today` if no valid date can be formed.
@@ -235,7 +259,7 @@ pub fn build_snapshot(
     // LIVING — active monthly outflows except subscriptions.
     let living_rows = rows_to_map(
         conn,
-        "SELECT name, amount, due_day, notes FROM recurring_items \
+        "SELECT name, amount, due_day, notes, paid_through FROM recurring_items \
          WHERE is_active = 1 AND flow = 'outflow' \
            AND COALESCE(category,'') != 'SUBSCRIPTIONS' \
            AND COALESCE(cadence,'Monthly') = 'Monthly' \
@@ -244,10 +268,17 @@ pub fn build_snapshot(
     )?;
     let living: Vec<Recurring> = living_rows
         .iter()
-        .map(|r| Recurring {
-            name: as_str(r, "name"),
-            amount: as_f64(r, "amount"),
-            due: monthly_due(as_i64_opt(r, "due_day"), &as_str(r, "notes")),
+        .map(|r| {
+            let due_day = as_i64_opt(r, "due_day");
+            let notes = as_str(r, "notes");
+            let paid_through = parse_iso_date(&as_str(r, "paid_through"));
+            let due_date = next_occurrence_after(due_day, today, paid_through);
+            Recurring {
+                name: as_str(r, "name"),
+                amount: as_f64(r, "amount"),
+                due: monthly_due(due_day, &notes),
+                due_date,
+            }
         })
         .collect();
 
