@@ -120,7 +120,7 @@ pub fn render_snapshot(snapshot: &Snapshot, out_path: &Path) -> Result<(), Error
     wh(ws, 2, row, "MONTHLY DUE DATE", &head_fmt)?;
     row += 1;
     for item in &snapshot.living {
-        let soon = is_day_due_soon(&item.due, anchor, 10);
+        let soon = is_due_soon(&item.due_date, anchor, 10);
         let bfmt = if soon { &due_soon_body_fmt } else { &body_fmt };
         let mfmt = if soon {
             &due_soon_money_fmt
