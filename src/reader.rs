@@ -385,13 +385,18 @@ pub fn build_snapshot(
         })
         .collect();
 
-    // WORK INCOME — actual income received since last_met (what Daniel is paid), which is
-    // more useful than the recurring inflow *definitions* (usually none exist).
+    // WORK INCOME — actual *work* income received since last_met. Only payroll counts
+    // (Daniel, 2027-01-01): refunds, Venmo/PayPal transfers, ODP sweeps and other
+    // positive rows are income-typed but not pay. The rules CSV marks the qualifying
+    // rows with subcategory = 'Payroll' (rule: ASM RESEARCH), so this block is
+    // data-driven — no payee is hard-coded here.
     let income_rows = rows_to_map(
         conn,
         "SELECT t.date, t.payee, t.amount, a.name AS account \
          FROM transactions t JOIN accounts a ON t.account_id = a.id \
          WHERE t.date >= ? AND t.txn_type = 'income' AND t.amount > 0 \
+           AND (UPPER(t.payee) LIKE '%ASM RESEARCH%' \
+                OR LOWER(COALESCE(t.subcategory, '')) = 'payroll') \
          ORDER BY t.date DESC",
         &[&last_met],
     )?;
