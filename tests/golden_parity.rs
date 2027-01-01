@@ -115,7 +115,10 @@ fn paid_through_rolls_living_due_forward() {
     let net = snap.living.iter().find(|r| r.name == "Internet").unwrap();
     let due = chrono::NaiveDate::parse_from_str(&net.due_date, "%Y-%m-%d").unwrap();
     assert!(due > today, "due {due} should be after today {today}");
-    assert!((due - today).num_days() > 10, "should fall outside the 10-day window");
+    assert!(
+        (due - today).num_days() > 10,
+        "should fall outside the 10-day window"
+    );
 }
 
 #[test]
@@ -132,4 +135,22 @@ fn exe_dev_subscription_and_work_expense() {
     assert_eq!(exe.due, "14th");
     assert!(exe.work_expense);
     assert!(!snap.subscriptions.iter().any(|s| s.name == "Apple One"));
+}
+
+#[test]
+fn work_income_lists_payroll_only() {
+    // WORK INCOME must show real pay (subcategory Payroll / ASM payroll) and nothing
+    // else — a tax refund or a Venmo/PayPal transfer is income-typed but not pay.
+    let conn = seeded_conn();
+    conn.execute_batch(
+        "INSERT INTO transactions (account_id, date, payee, amount, txn_type, category, subcategory) VALUES
+           ('acc-bus', '2026-08-20', 'ASM RESEARCH LLC PAYROLL', 1543.31, 'income', 'INCOME', 'Payroll'),
+           ('acc-bus', '2026-08-21', 'Federal Tax Refund',       403.00, 'income', 'INCOME', ''),
+           ('acc-bus', '2026-08-22', 'PayPal Transfer',           14.27, 'income', 'INCOME', '');",
+    )
+    .unwrap();
+
+    let snap = lxlsx::reader::build_snapshot(&conn, "2026-08-15", false).unwrap();
+    assert_eq!(snap.income.len(), 1, "income: {:?}", snap.income);
+    assert!((snap.income[0].balance - 1543.31).abs() < 0.01);
 }
